@@ -37,6 +37,10 @@ header {
   gap: 3vw;
 }
 
+.brand {
+  color: inherit;
+}
+
 header strong {
   font-size: 21px;
   letter-spacing: -1px;
