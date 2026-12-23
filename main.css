@@ -397,8 +397,21 @@ pre,
   background: #b10606;
 }
 
+/* Let taller resource details expand the scrollable results area. */
+@media (min-width: 1061px) {
+  .grid > .box:first-child {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .grid > .box > .list {
+    flex: 1 1 57vh;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
 .list {
-  max-height: 57vh;
   overflow: auto;
   scrollbar-color: #666666 transparent;
 }
