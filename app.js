@@ -30,8 +30,7 @@ let query = {};
 let results = [];
 
 // Initial package pair for the comparison view
-let compareA = 39;
-let compareB = 11;
+const comparison = {};
 
 let filters;
 
@@ -51,6 +50,8 @@ async function start() {
     sortedBuildIds = buildIds
       .slice()
       .sort((a, b) => buildVersion(b).localeCompare(buildVersion(a), undefined, { numeric: true }));
+    comparison.A = snapshot(39);
+    comparison.B = snapshot(11);
     window.addEventListener('hashchange', route);
     route();
   } catch (error) {
@@ -1184,9 +1185,9 @@ function build(i) {
           '</button>' +
           formatNumber(catalog.packages[n][1]) +
           '<span>' +
-          button('A', 'assign(' + n + ',0)', 'tiny') +
+          button('A', "assign(" + n + ", 'A', " + i + ")", 'tiny') +
           ' ' +
-          button('B', 'assign(' + n + ',1)', 'tiny') +
+          button('B', "assign(" + n + ", 'B', " + i + ")", 'tiny') +
           '</span></div>',
       )
       .join('') +
@@ -1195,39 +1196,117 @@ function build(i) {
 }
 
 // Package comparison
-function assign(n, i) {
-  if (i) compareB = n;
-  else compareA = n;
+function snapshot(id, buildId = buildIds.find((i) => buildPackages(i).includes(id))) {
+  return { id, buildId, version: buildVersion(buildId) };
+}
+
+function assign(id, side, buildId) {
+  comparison[side] = snapshot(id, buildId);
   pair();
 }
 
 function pair() {
-  $('pair').textContent =
-    'A · ' +
-    chunk(compareA).name +
-    ' #' +
-    compareA +
-    '   /   B · ' +
-    chunk(compareB).name +
-    ' #' +
-    compareB;
+  $('pair').textContent = ['A', 'B'].map((side) => {
+    const { id, buildId, version } = comparison[side];
+    return [side, games[game(buildId)], version, chunk(id).name].join(' · ');
+  }).join('   /   ');
+}
+
+function snapshotPanel(side) {
+  return `<section class="box snapshot" aria-label="Snapshot ${side}">
+    <strong>Snapshot ${side}</strong>
+    <label>Game<select id="game${side}"></select></label>
+    <label>Version<select id="version${side}"></select></label>
+    <label class="archive">Archive<select id="archive${side}"></select></label>
+    <div class="snapshot-source" id="source${side}"></div>
+  </section>`;
+}
+
+// A build may represent several releases, and a release may span several depots.
+function populateSnapshot(side, changed) {
+  const current = comparison[side];
+  const gameSelect = $('game' + side);
+  const versionSelect = $('version' + side);
+  const archiveSelect = $('archive' + side);
+  const available = buildIds.filter((i) => buildPackages(i).length);
+
+  if (!changed) {
+    const options = Object.entries(games).filter(([key]) => available.some((i) => game(i) === key));
+    gameSelect.innerHTML = optionList(options, game(current.buildId));
+  }
+
+  const builds = available.filter((i) => game(i) === gameSelect.value);
+  if (changed !== 'version') {
+    const versions = new Map();
+    for (const i of builds) {
+      labels(i).forEach((label, j) => {
+        const date = catalog.linked[i][j]?.[1];
+        if (!versions.has(label) || date) versions.set(label, date || '');
+      });
+    }
+    const sorted = [...versions].sort(([a, dateA], [b, dateB]) =>
+      dateB.localeCompare(dateA) || b.localeCompare(a, undefined, { numeric: true }),
+    );
+    versionSelect.innerHTML = optionList(sorted.map(([v]) => [v, v]), current.version);
+  }
+
+  const choices = builds
+    .filter((i) => labels(i).includes(versionSelect.value))
+    .flatMap((i) => buildPackages(i).map((id) => ({
+      id, buildId: i, version: versionSelect.value, name: chunk(id).name,
+      store: catalog.builds[i].storefront || 'Internal',
+    })))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+  const sameArchive = (item) => item.name === chunk(current.id).name;
+  const selected = choices.find((item) => item.id === current.id && item.buildId === current.buildId)
+    || choices.find((item) => sameArchive(item) && item.store === current.store)
+    || choices.find(sameArchive) || choices[0];
+
+  const names = new Set();
+  const duplicates = new Set();
+  for (const { name } of choices) {
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+  }
+  const options = choices.map(({ id, name, store, buildId }, index) => {
+    const parts = [name, formatNumber(catalog.packages[id][1]) + ' resources'];
+    if (duplicates.has(name)) parts.push(store, buildReference(buildId));
+    return [index, parts.join(' · ')];
+  });
+  archiveSelect.innerHTML = optionList(options, choices.indexOf(selected));
+
+  function selectArchive() {
+    const item = choices[archiveSelect.selectedIndex];
+    comparison[side] = item;
+    $('source' + side).textContent = item.store + ' · ' + buildReference(item.buildId);
+  }
+
+  selectArchive();
+  archiveSelect.onchange = () => {
+    selectArchive();
+    diff();
+  };
+  gameSelect.onchange = () => {
+    populateSnapshot(side, 'game');
+    diff();
+  };
+  versionSelect.onchange = () => {
+    populateSnapshot(side, 'version');
+    diff();
+  };
 }
 
 function compare() {
-  let options = catalog.packages.map((p, i) => [
-    i,
-    '#' + i + ' · ' + catalog.chunks[p[0]].name + ' · ' + formatNumber(p[1]) + ' resources',
-  ]);
-
   screen(
     'compare',
-    'Compare two archive snapshots. The default pair is HITMAN (2016) 1.1.2 Hotfix 3 → Hotfix 4. Select packages from Versions or choose IDs below.',
-    '<div class="tools">A ' +
-      pick('a', options, compareA, 'Package A') +
-      '<button onclick="swap()" aria-label="Swap packages">' + symbol('swap_horiz', '⇄') + '</button>' +
-      ' B ' +
-      pick('b', options, compareB, 'Package B') +
-      '</div><p id="source"></p><div id="summary" class="tiles"></div><div class="tools">' +
+    'Compare resource differences between two archive snapshots.',
+    '<div class="snapshots">' +
+      snapshotPanel('A') +
+      '<button class="swap" onclick="swap()" aria-label="Swap snapshots" title="Swap snapshots">' +
+      symbol('swap_horiz', '⇄') + '</button>' +
+      snapshotPanel('B') +
+      '</div><div id="summary" class="tiles"></div><div class="tools">' +
       pick(
         'mode',
         [
@@ -1246,7 +1325,9 @@ function compare() {
       panel(),
   );
 
-  for (let k of ['a', 'b', 'mode', 'type']) $(k).onchange = diff;
+  populateSnapshot('A');
+  populateSnapshot('B');
+  for (let k of ['mode', 'type']) $(k).onchange = diff;
   $('q').onkeydown = (e) => {
     if (e.key === 'Enter') diff();
   };
@@ -1254,22 +1335,17 @@ function compare() {
 }
 
 function swap() {
-  $('a').value = compareB;
-  $('b').value = compareA;
+  [comparison.A, comparison.B] = [comparison.B, comparison.A];
+  populateSnapshot('A');
+  populateSnapshot('B');
   diff();
 }
 
 function diff() {
-  compareA = +$('a').value;
-  compareB = +$('b').value;
-  let mode = $('mode').value;
+  const compareA = comparison.A.id;
+  const compareB = comparison.B.id;
+  const mode = $('mode').value;
 
-  $('source').textContent = [compareA, compareB]
-    .map((n) => {
-      let a = buildIds.filter((i) => buildPackages(i).includes(n));
-      return title(a[0]) + (a.length > 1 ? ' + ' + (a.length - 1) + ' more' : '');
-    })
-    .join('  →  ');
   $('summary').innerHTML =
     tile('A · Resources', formatNumber(catalog.packages[compareA][1])) +
     tile('B · Resources', formatNumber(catalog.packages[compareB][1])) +
