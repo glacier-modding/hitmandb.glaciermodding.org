@@ -945,7 +945,7 @@ function resultRow([hash, path, setId, type], index) {
   ${pill(type, type === 'DEL')}
   <span class="hash">${hash}</span>
   <span class="file">${fileLabel(path, type)}<span>${escapeHtml(path || '—')}</span></span>
-  <span class="num mut">${packageSets[setId].length} pkg</span>
+  <span class="num mut">${countLabel(packageSets[setId].length, 'RPKG')}</span>
  </button>`;
 }
 
@@ -1145,7 +1145,7 @@ function versions() {
           buildReference(i) +
           '</small></span>' +
           escapeHtml(firstRelease[i]?.[1]) +
-          pill(buildPackages(i).length + ' pkg') +
+          pill(countLabel(buildPackages(i).length, 'RPKG')) +
           '</button>',
       )
       .join('');
