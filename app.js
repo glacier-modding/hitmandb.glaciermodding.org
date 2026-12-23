@@ -1033,7 +1033,7 @@ function membership(setId, type, matchingBuilds) {
   const files = new Set([...packageIds].map((id) => chunk(id).name));
   const groups = Object.keys(games).filter((key) => matchingBuilds.some((id) => game(id) === key));
   const totals = [
-    countLabel(packageIds.size, 'package record'),
+    countLabel(packageIds.size, 'RPKG'),
     countLabel(files.size, 'archive'),
     countLabel(groups.length, 'game'),
   ];
@@ -1046,7 +1046,7 @@ function membership(setId, type, matchingBuilds) {
       archiveGroup(gameId, type, key, files),
     );
     return `<details class="gameGroup"${expanded ? ' open' : ''}>
-    <summary>${games[gameId]}<span>${countLabel(packages.size, 'record')}</span></summary>
+    <summary>${games[gameId]}<span>${countLabel(packages.size, 'RPKG')}</span></summary>
     <div class="bounds">${escapeHtml(releaseBounds(builds))}</div>
     ${archives.join('')}
   </details>`;
@@ -1056,7 +1056,6 @@ function membership(setId, type, matchingBuilds) {
   <small>${type === 'DEL' ? 'Deleted by' : 'Recorded in'}</small>
   <div class="totals">${totals.join(' · ')}</div>
   ${sections.join('')}
-  <div class="bounds">Package set ID · ${setId}</div>
  </section>`;
 }
 
