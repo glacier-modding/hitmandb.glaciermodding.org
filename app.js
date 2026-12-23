@@ -1030,11 +1030,9 @@ function countLabel(value, label) {
 
 function membership(setId, type, matchingBuilds) {
   const packageIds = new Set(packageSets[setId]);
-  const files = new Set([...packageIds].map((id) => chunk(id).name));
   const groups = Object.keys(games).filter((key) => matchingBuilds.some((id) => game(id) === key));
   const totals = [
     countLabel(packageIds.size, 'RPKG'),
-    countLabel(files.size, 'archive'),
     countLabel(groups.length, 'game'),
   ];
 
