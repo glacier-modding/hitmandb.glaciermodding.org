@@ -489,6 +489,29 @@ summary {
   color: var(--m);
 }
 
+#historyRows code {
+  font: 12px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+#historyControls:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+
+#historyControls select {
+  height: 34px;
+  padding-left: 10px;
+  font-size: 13px;
+}
+
+#historyReset[hidden],
+#historyControls [hidden] {
+  display: none;
+}
+
 .scroll {
   max-height: 290px;
   overflow: auto;

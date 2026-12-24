@@ -1057,18 +1057,102 @@ function membership(setId, type, matchingBuilds) {
  </section>`;
 }
 
-function historyRow(buildId, packageIds) {
-  const locations = new Set(
-    buildPackages(buildId)
-      .filter((id) => packageIds.has(id))
-      .flatMap((id) => locationNames(buildId, id)),
-  );
+function historyRow(buildId, groups, selectedArchive) {
+  const lines = [];
+  for (const [key, files] of groups) {
+    if (selectedArchive && !files.has(selectedArchive)) continue;
+
+    const places = catalog.locations[game(buildId)]?.[key]?.location?.join(', ');
+    const location = places ? '<span class="mut">' + escapeHtml(places) + '</span> &middot; ' : '';
+    const names = selectedArchive || [...files].join(', ');
+    lines.push(location + '<code>' + escapeHtml(names) + '</code>');
+  }
 
   return `<button class="row" onclick="go({b:${buildId},t:selected[3]})">
   <span>${games[game(buildId)]} · ${escapeHtml(labels(buildId).join(', '))}<br>
   <small>${escapeHtml(catalog.builds[buildId].storefront || 'internal')} · ${escapeHtml(buildReference(buildId))}</small><br>
-  ${escapeHtml([...locations].join(', '))}</span> ${symbol('arrow_outward', '↗')}
+  ${lines.join('<br>')}</span> ${symbol('arrow_outward', '↗')}
  </button>`;
+}
+
+function buildHistory(builds, packageIds) {
+  const stores = { steam: 'Steam', epicGames: 'Epic Games', gog: 'GOG', internal: 'Internal' };
+  const groups = new Map();
+  const filenames = new Map();
+  for (const i of builds) {
+    const archives = archiveGroups(buildPackages(i).filter((id) => packageIds.has(id)));
+    groups.set(i, archives);
+    filenames.set(i, [...archives.values()].flatMap((files) => [...files]));
+  }
+
+  const filters = [
+    { id: 'historyGame', label: 'games', values: (i) => [game(i)], names: games },
+    {
+      id: 'historyStore',
+      label: 'storefronts',
+      values: (i) => [catalog.builds[i].storefront || 'internal'],
+      names: stores,
+    },
+    { id: 'historyVersion', label: 'versions', values: labels },
+    { id: 'historyArchive', label: 'RPKGs', values: (i) => filenames.get(i) },
+  ];
+  const controls = $('historyControls');
+  const reset = $('historyReset');
+  const list = $('historyRows');
+  const dates = new Map(builds.map((i) => [i, firstRelease[i]?.[1] || '']));
+
+  for (const filter of filters) {
+    controls.insertAdjacentHTML(
+      'beforeend',
+      filterPicker(filter.id, [], '', 'History ' + filter.label),
+    );
+    filter.select = $(filter.id);
+  }
+
+  controls.append($('historyOrder').parentElement);
+
+  const matches = (i, skip) =>
+    filters.every(({ select, values }) =>
+      select === skip || !select.value || values(i).includes(select.value),
+    );
+
+  function render() {
+    for (const { select, values, names, label } of filters) {
+      const available = builds.filter((i) => matches(i, select));
+      const options = [...new Set(available.flatMap(values))];
+      select.parentElement.hidden = options.length <= 1 && !select.value;
+      select.innerHTML = optionList(
+        [['', 'All ' + label], ...options.map((key) => [key, names?.[key] || key])],
+        select.value,
+      );
+    }
+
+    const rows = builds.filter((i) => matches(i));
+    const oldest = $('historyOrder').value === 'oldest';
+    rows.sort((a, b) => {
+      const left = dates.get(a);
+      const right = dates.get(b);
+      if (!left || !right) return Number(!left) - Number(!right);
+      return oldest ? left.localeCompare(right) : right.localeCompare(left);
+    });
+
+    const active = filters.some(({ select }) => select.value);
+    reset.hidden = !active && !oldest;
+    $('historyCount').textContent = active ? rows.length + ' of ' + builds.length : builds.length;
+    const archive = $('historyArchive').value;
+    list.innerHTML = rows.map((i) => historyRow(i, groups.get(i), archive)).join('');
+    list.scrollTop = 0;
+  }
+
+  controls.hidden = builds.length < 2 && (filenames.get(builds[0])?.length || 0) < 2;
+  $('historyOrder').parentElement.hidden = builds.length < 2;
+  controls.onchange = render;
+  reset.onclick = () => {
+    for (const { select } of filters) select.value = '';
+    $('historyOrder').value = 'newest';
+    render();
+  };
+  render();
 }
 
 function detail(index) {
@@ -1094,8 +1178,15 @@ function showResource(record) {
   ${path ? button('Copy path', 'copy(selected[1],this)', 'tiny', symbol('content_copy', '⧉') + ' ') : ''}
  </div>
  ${membership(setId, type, builds)}
- <small>Build history · ${builds.length}</small>
- <div class="scroll">${builds.map((id) => historyRow(id, packageIds)).join('')}</div>`;
+ <div class="bar">
+  <small aria-live="polite">Build history · <span id="historyCount"></span></small>
+  <button class="tiny" id="historyReset" hidden>Reset filters</button>
+ </div>
+ <div id="historyControls">
+  ${filterPicker('historyOrder', [['newest', 'Newest first'], ['oldest', 'Oldest first']], 'newest', 'Release date order')}
+ </div>
+ <div class="scroll" id="historyRows"></div>`;
+  buildHistory(builds, packageIds);
 }
 
 function download() {
