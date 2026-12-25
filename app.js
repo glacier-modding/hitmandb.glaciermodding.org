@@ -1306,13 +1306,15 @@ function bindExportMenu(lifetime, runExport) {
       const { signal } = current;
       trigger.title = 'Cancel export';
       trigger.setAttribute('aria-label', 'Cancel export');
-      label.textContent = '0%';
+      label.textContent = 'Saving…';
       try {
         await runExport(item.dataset.format, signal, (text) => {
           if (!signal.aborted) label.textContent = text;
         });
       } catch (error) {
-        if (!signal.aborted) $('count').textContent = 'Export failed. Please retry.';
+        if (!signal.aborted && error.name !== 'AbortError') {
+          $('count').textContent = 'Export failed. Please retry.';
+        }
       } finally {
         if (!signal.aborted) resetExport();
       }
@@ -1338,66 +1340,47 @@ function bindExportMenu(lifetime, runExport) {
   }
 }
 
-// Serialize each page separately to avoid constructing one huge JSON string.
-async function exportPages(file, signal, progress, loadPage, jsonRow, csvHeader, csvRow) {
-  const csv = file.endsWith('.csv');
-  const chunks = [csv ? csvHeader : '['];
-  let offset = 0;
-  let total;
-  do {
-    const page = await loadPage(offset, 250);
-    if (signal.aborted) return;
-    total ??= page.total;
-    if (page.total !== total || (!page.results.length && offset < total)) {
-      throw Error('Result set changed during export');
-    }
-    const lines = page.results.map(csv ? csvRow : (row) => JSON.stringify(jsonRow(row)));
-    if (lines.length) {
-      const separator = csv ? '\r\n' : ',\n';
-      const prefix = csv || offset ? separator : '\n';
-      chunks.push(new Blob([prefix, lines.join(separator)]));
-    }
-    offset += lines.length;
-    progress((total ? Math.round((offset / total) * 100) : 100) + '%');
-  } while (offset < total);
-  if (!csv) chunks.push('\n]');
-  saveFile(new Blob(chunks), file, csv ? 'text/csv' : 'application/json');
+// File pickers need a user gesture, so choose the destination before fetching.
+async function streamExport(endpoint, filters, format, file, signal, progress) {
+  const args = new URLSearchParams(filters);
+  args.set('format', format);
+  const type = format === 'csv' ? 'text/csv' : 'application/json';
+  const handle = window.showSaveFilePicker
+    ? await window.showSaveFilePicker({
+        suggestedName: file,
+        types: [{ description: format.toUpperCase(), accept: { [type]: ['.' + format] } }],
+      })
+    : null;
+
+  if (signal.aborted) return;
+  const response = await fetch(endpoint + '?' + args, { signal });
+  if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== type) {
+    await response.body?.cancel();
+    throw Error('Unexpected export response');
+  }
+
+  let bytes = 0;
+  const stream = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      progress((bytes / 1048576).toFixed(1) + ' MB');
+      controller.enqueue(chunk);
+    },
+  }));
+
+  if (handle) {
+    await stream.pipeTo(await handle.createWritable(), { signal });
+  } else {
+    // Browsers without a writable file handle need a Blob for the download link.
+    const blob = await new Response(stream).blob();
+    if (!signal.aborted) saveFile(blob, file, type);
+  }
 }
 
-async function exportResources(format, signal, progress) {
-  const args = new URLSearchParams(params);
-  if (format === 'csv') {
-    const response = await fetch('/api/export?' + args, { signal });
-    if (!response.ok) throw Error('CSV export failed');
-    const reader = response.body.getReader();
-    const chunks = [];
-    let bytes = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (signal.aborted) return;
-      if (done) break;
-      chunks.push(new Blob([value]));
-      bytes += value.byteLength;
-      progress((bytes / 1048576).toFixed(1) + ' MB');
-    }
-    saveFile(new Blob(chunks), 'hitmandb.csv', 'text/csv;charset=utf-8');
-    return;
-  }
-
-  const endpoint = args.has('mode') ? 'compare' : 'search';
-  async function loadPage(offset, limit) {
-    args.set('offset', offset);
-    args.set('limit', limit);
-    const response = await fetch('/api/' + endpoint + '?' + args, { signal });
-    if (!response.ok) throw Error('JSON export failed');
-    return response.json();
-  }
-
-  return exportPages('hitmandb-' + endpoint + '.json', signal, progress, loadPage,
-    ({ hash, type, path, resourcePackages }) => ({
-      hash, type, path, resourcePackageCount: resourcePackages.length,
-    }),
-  );
+function exportResources(format, signal, progress) {
+  const view = params.has('mode') ? 'compare' : 'search';
+  const file = format === 'csv' ? 'hitmandb.csv' : 'hitmandb-' + view + '.json';
+  return streamExport('/api/export', params, format, file, signal, progress);
 }
 
 // Versions and build details

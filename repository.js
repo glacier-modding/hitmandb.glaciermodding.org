@@ -299,11 +299,6 @@ ${exportMenu()}
     }
   }
 
-  function csvCell(value) {
-    let text = String(value ?? '');
-    if (/^\s*[=+\-@]/.test(text)) text = "'" + text;
-    return '"' + text.replaceAll('"', '""') + '"';
-  }
   function propertyTools(placeholder) {
     return `<div class="propertyTools">
     <input id="propertyFind" type="search" aria-label="${placeholder}" placeholder="${placeholder}">
@@ -1541,14 +1536,8 @@ ${exportMenu()}
   }
 
   function exportEntries(format, signal, progress) {
-    const args = parameters();
     const file = 'repository-' + src.id + '.' + format;
-    const loadPage = (offset, limit) => api('entries', { ...args, limit, offset }, signal);
-    return exportPages(file, signal, progress, loadPage,
-      (row) => row,
-      'GUID,Name,Category',
-      (row) => [row.id, row.name, row.category].map(csvCell).join(','),
-    );
+    return streamExport('/api/repository/export', parameters(), format, file, signal, progress);
   }
 
   function openImage() {
