@@ -95,6 +95,7 @@ const games = {
 
 const pages = {
   explore: 'Explorer',
+  repository: 'Repository',
   versions: 'Versions',
   compare: 'Compare',
   locations: 'Locations',
@@ -106,6 +107,7 @@ const pages = {
 const game = (i) => catalog.versions[catalog.builds[i].versionId][0];
 
 const buildReference = (i) =>
+  (catalog.builds[i].serverVersion && 'Server ' + catalog.builds[i].serverVersion) ||
   catalog.builds[i].manifestId ||
   catalog.builds[i].buildVersion ||
   catalog.builds[i].buildId ||
@@ -152,6 +154,11 @@ function releaseInfo(i) {
 }
 
 function versionDetails(i) {
+  if (catalog.builds[i].serverVersion) {
+    const clients = labels(i).filter(label => !label.startsWith('Server '));
+    return '<p>' + (clients.length ? 'Game versions · ' + escapeHtml(clients.join(', ')) :
+      'No associated game release') + '</p>';
+  }
   const x = executableVersion(i);
   const list = catalog.linked[i];
 
@@ -243,9 +250,17 @@ function screen(page, sub, html) {
   scrollTo(0, 0);
 }
 
+let repositorySession;
+
 function route() {
+  repositorySession?.abort();
   let [page, args] = location.hash.slice(1).split('?');
   query = Object.fromEntries(new URLSearchParams(args));
+  if (page === 'repository') {
+    repositorySession = new AbortController();
+    repository(repositorySession.signal);
+    return;
+  }
   (({ versions, locations: places, targets, compare, stats, api })[page] || explore)();
 }
 
@@ -295,7 +310,7 @@ function panel(allowTree = false) {
         <small id="count" aria-live="polite">Loading…</small>
         <div class="flex result-actions">
           ${switcher}
-          <button class="tiny" id="exportCsv" onclick="download()">Export CSV</button>
+          <button class="tiny" id="exportCsv" onclick="download()">${symbol('download', '↓')} Export CSV</button>
           <div class="flex" id="pagination">
             <button class="tiny" id="previous" aria-label="Previous page" onclick="page(-1)">${symbol('chevron_left', '←')}</button>
             <span id="page"></span>
@@ -362,6 +377,7 @@ document.addEventListener('keydown', (e) => {
     }
   }
 
+  if (document.querySelector('dialog[open]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && $('q')) {
     e.preventDefault();
     closeMenus();
@@ -418,7 +434,7 @@ function populate(id, items, label) {
   };
 }
 
-function storefrontPicker() {
+function storefrontPicker(includeDynamic = true) {
   return pick(
     'store',
     [
@@ -427,6 +443,7 @@ function storefrontPicker() {
       ['epicGames', 'Epic Games'],
       ['gog', 'GOG'],
       ['internal', 'Internal builds'],
+      ...(includeDynamic ? [['dynamic', 'Dynamic RPKGs']] : []),
     ],
     '',
     'Storefront',
@@ -472,7 +489,7 @@ function primaryFilters() {
 function advancedFilters() {
   return (
     '<div id="advanced" hidden><div class="tools">' +
-    filterSelect(storefrontPicker()) +
+    filterSelect(storefrontPicker(false)) +
     filterPicker(
       'kind',
       [
@@ -481,10 +498,12 @@ function advancedFilters() {
         ['patch', 'Patch'],
         ['dlc', 'DLC'],
         ['language', 'Language'],
+        ['dynamic', 'Dynamic RPKGs'],
       ],
       '',
       'Package type',
     ) +
+    filterPicker('serverVersion', [], '', 'Server version') +
     filterPicker('archive', [], '', 'Archive') +
     filterPicker(
       'status',
@@ -510,8 +529,8 @@ function advancedFilters() {
       'dynamic',
       [
         ['', 'Any distribution'],
-        ['yes', 'Marked dynamic'],
-        ['no', 'Not marked dynamic'],
+        ['yes', 'In dynamic RPKGs'],
+        ['no', 'Regular only'],
       ],
       '',
       'Distribution',
@@ -576,6 +595,7 @@ function explore() {
     'known',
     'archive',
     'kind',
+    'serverVersion',
     'status',
     'exclusive',
     'dynamic',
@@ -611,7 +631,8 @@ function matchingPackages(buildIds, selectedVersions, kind) {
       const archive = chunk(packageId);
       if (query.loc && archive.locationKey !== query.loc) continue;
       if (query.n !== undefined && packageId !== Number(query.n)) continue;
-      if (kind && !archivePatterns[kind].test(archive.name)) continue;
+      if (kind === 'dynamic' && !catalog.builds[buildId].serverVersion) continue;
+      if (archivePatterns[kind] && !archivePatterns[kind].test(archive.name)) continue;
       matches.push([buildId, packageId]);
     }
   }
@@ -622,8 +643,18 @@ function matchingPackages(buildIds, selectedVersions, kind) {
 // Each filter depends on the options still available after the preceding filters.
 function refreshArchiveOptions(g, store, kind) {
   const { versionsList: selectedVersions, locationsList: selectedLocations } = filters;
+  const server = $('serverVersion');
+  const showServers = kind === 'dynamic';
+  server.parentElement.hidden = !showServers;
+  const servers = sortedBuildIds.filter(i => !g || game(i) === g)
+    .map(i => catalog.builds[i].serverVersion).filter(Boolean)
+    .sort((a,b) => b.localeCompare(a, 'en', { numeric:true }));
+  server.innerHTML = optionList([['', 'All server versions'], ...servers.map(v => [v,v])],
+    showServers ? server.value : '');
   const builds = sortedBuildIds.filter(
     (i) =>
+      (!server.value || catalog.builds[i].serverVersion === server.value) &&
+      (kind !== 'dynamic' || catalog.builds[i].serverVersion) &&
       (!g || game(i) === g) &&
       (!store || (catalog.builds[i].storefront || 'internal') === store) &&
       (query.b === undefined || i === +query.b),
@@ -673,8 +704,9 @@ function refreshArchiveOptions(g, store, kind) {
 function search() {
   clearTimeout(searchTimer);
   const g = $('game').value;
-  const store = $('store').value;
   const kind = $('kind').value;
+  $('store').disabled = kind === 'dynamic';
+  const store = $('store').disabled ? '' : $('store').value;
   const deletions = $('status').value === 'DEL';
   const exclusivity = $('exclusive').value;
   const archive = refreshArchiveOptions(g, store, kind);
@@ -688,9 +720,9 @@ function search() {
   if (deletions) $('typeListBtn').textContent = 'Untyped';
   const et = deletions ? '' : $('et').value;
   $('dynamic').disabled = deletions || !catalog.dynamicCount;
-  if (!catalog.dynamicCount) $('dynamic').options[0].textContent = 'No dynamic flags in source';
+  if (!catalog.dynamicCount) $('dynamic').options[0].textContent = 'No dynamic RPKGs';
   $('known').disabled = deletions || et !== '';
-  let n = [store, kind, archive, exclusivity, deletions, et, $('dynamic').value].filter(
+  let n = [store, kind, $('serverVersion').value, archive, exclusivity, deletions, et, $('dynamic').value].filter(
     Boolean,
   ).length;
   $('more').innerHTML = 'More filters' + (n ? ' (' + n + ')' : '') + symbol('expand_more', '▾');
@@ -714,6 +746,7 @@ function searchParameters({ g, store, kind, exclusivity, archive, deletions, et 
   set('game', g);
   set('store', store);
   set('kind', kind);
+  set('serverVersion', $('serverVersion').value);
   set('exclusive', exclusivity);
   set('archive', archive);
   set('location_key', query.loc);
@@ -961,7 +994,8 @@ function renderPage() {
 }
 
 function releaseBounds(builds) {
-  const records = builds.flatMap((i) => labels(i)).filter((x) => x !== 'Unknown version');
+  const records = builds.flatMap((i) => labels(i))
+    .filter((x) => x !== 'Unknown version' && !x.startsWith('Server '));
   if (!records.length) return 'Release unknown';
 
   const rank = (x) => {
@@ -1007,7 +1041,7 @@ function archiveGroup(gameId, type, key, archives) {
   const places = record?.location?.join(' / ');
   const packNames = { dlc15: 'Special Assignments Pack 1', dlc18: 'Special Assignments Pack 2' };
   const pack = gameId === 'h2' ? packNames[key] : null;
-  const heading = pack || places || record?.name || key;
+  const heading = key === 'dynamic' ? 'Dynamic RPKGs' : pack || places || record?.name || key;
   const metadata = [places, record?.name, record?.codename].filter(
     (value) => value && value !== heading,
   );
@@ -1076,7 +1110,7 @@ function historyRow(buildId, groups, selectedArchive) {
 }
 
 function buildHistory(builds, packageIds) {
-  const stores = { steam: 'Steam', epicGames: 'Epic Games', gog: 'GOG', internal: 'Internal' };
+  const stores = { steam: 'Steam', epicGames: 'Epic Games', gog: 'GOG', internal: 'Internal', dynamic: 'Dynamic' };
   const groups = new Map();
   const filenames = new Map();
   for (const i of builds) {
@@ -1167,6 +1201,22 @@ function showResource(record) {
   const builds = sortedBuildIds.filter((id) =>
     buildPackages(id).some((packageId) => packageIds.has(packageId)),
   );
+  const requestedServer = $('serverVersion')?.value;
+  const requestedPackage = query.n ?? (comparison.B && location.hash.startsWith('#compare') &&
+    packageIds.has(comparison.B.id) ? comparison.B.id : undefined);
+  const requestedGame = $('game')?.value;
+  const requestedArchive = $('archive')?.value;
+  const matchesPackage = n => packageIds.has(n) &&
+    (!requestedArchive || chunk(n).name === requestedArchive) &&
+    (requestedPackage === undefined || n === Number(requestedPackage));
+  const repoBuild = type === 'REPO' ? builds.find(i =>
+    (!requestedServer || catalog.builds[i].serverVersion === requestedServer) &&
+    (!requestedGame || game(i) === requestedGame) &&
+    (query.b === undefined || i === Number(query.b)) &&
+    buildPackages(i).some(matchesPackage)
+  ) : undefined;
+  const repoPackage = repoBuild === undefined ? undefined :
+    buildPackages(repoBuild).filter(matchesPackage).at(-1);
   const fallback = type === 'DEL' ? 'Untyped deletion' : 'Unknown path';
 
   $('detail').innerHTML = `
@@ -1177,6 +1227,7 @@ function showResource(record) {
   ${button('Copy hash', 'copy(selected[0],this)', 'tiny', symbol('content_copy', '⧉') + ' ')}
   ${path ? button('Copy path', 'copy(selected[1],this)', 'tiny', symbol('content_copy', '⧉') + ' ') : ''}
  </div>
+ ${repoPackage !== undefined ? '<p><a href="#repository?package=' + repoPackage + '&build=' + repoBuild + '">Browse repository ' + symbol('arrow_outward','↗') + '</a></p>' : ''}
  ${membership(setId, type, builds)}
  <div class="bar">
   <small aria-live="polite">Build history · <span id="historyCount"></span></small>
@@ -1197,10 +1248,10 @@ function download() {
 function versions() {
   screen(
     'versions',
-    'Browse internal builds, Steam manifests, Epic builds and GOG builds. Steam DLC releases follow patch history, including unchanged manifests. Select a record for its linked releases.',
+    'Browse game builds and dynamic RPKGs by client or server version. Steam DLC releases follow patch history, including unchanged manifests. Select a record for its linked releases.',
     '<div class="tools">' +
       gamePick('') +
-      '<input id="q" placeholder="Version, manifest or depot ID…" aria-label="Filter builds">' +
+      '<input id="q" placeholder="Game or server version, manifest or depot ID…" aria-label="Filter builds">' +
       storefrontPicker() +
       '</div><div class="grid"><div class="box"><div class="cap" id="count"></div><div class="list" id="rows"></div></div><aside class="box pad" id="detail"></aside></div>',
   );
@@ -1255,12 +1306,13 @@ function build(i) {
     ' / ' +
     (b.storefront || 'internal') +
     '</small><h2>' +
-    buildVersion(i) +
+    (b.serverVersion ? buildReference(i) : buildVersion(i)) +
     '</h2><p>' +
-    buildReference(i) +
+    (b.serverVersion ? '' : buildReference(i)) +
     (b.depotId ? ' · Depot ' + b.depotId : '') +
     '</p>' +
     releaseInfo(i) +
+    (b.serverVersion ? '<p><a href="#repository?build=' + i + '&package=' + buildPackages(i)[0] + '">Browse repository ' + symbol('arrow_outward','↗') + '</a></p>' : '') +
     button('Explore build', 'go({b:' + i + ",t:'*'})", 'primary') +
     '<p></p><small>Packages · Select to explore</small><div class="scroll">' +
     buildPackages(i)
@@ -1283,9 +1335,12 @@ function build(i) {
   pair();
 }
 
+// Dynamic packages are selected by server, even when several share a client release.
+const compareLabels = i => catalog.builds[i].serverVersion ? [buildReference(i)] : labels(i);
+
 // Package comparison
 function snapshot(id, buildId = buildIds.find((i) => buildPackages(i).includes(id))) {
-  return { id, buildId, version: buildVersion(buildId) };
+  return { id, buildId, version: compareLabels(buildId)[0] };
 }
 
 function assign(id, side, buildId) {
@@ -1327,7 +1382,7 @@ function populateSnapshot(side, changed) {
   if (changed !== 'version') {
     const versions = new Map();
     for (const i of builds) {
-      labels(i).forEach((label, j) => {
+      compareLabels(i).forEach((label, j) => {
         const date = catalog.linked[i][j]?.[1];
         if (!versions.has(label) || date) versions.set(label, date || '');
       });
@@ -1339,7 +1394,7 @@ function populateSnapshot(side, changed) {
   }
 
   const choices = builds
-    .filter((i) => labels(i).includes(versionSelect.value))
+    .filter((i) => compareLabels(i).includes(versionSelect.value))
     .flatMap((i) => buildPackages(i).map((id) => ({
       id, buildId: i, version: versionSelect.value, name: chunk(id).name,
       store: catalog.builds[i].storefront || 'Internal',
@@ -1543,6 +1598,8 @@ function stats() {
       tile('Typed identifiers', formatNumber(sum(0))) +
       tile('Unknown paths', formatNumber(sum(0) - sum(1))) +
       tile('Build records', catalog.builds.length) +
+      tile('Dynamic RPKGs', formatNumber(catalog.packages.length - (catalog.dynamicPackageStart ?? catalog.packages.length))) +
+      tile('Dynamic resources', formatNumber(catalog.dynamicCount || 0)) +
       tile('Deletion hashes', formatNumber(catalog.stats.DEL[0])) +
       '</div><h2>Path coverage by type</h2><div class="tiles">' +
       a
@@ -1574,6 +1631,9 @@ function stats() {
 function api() {
   const options = [
     'resources',
+    'repository/snapshots',
+    'repository/entries',
+    'repository/categories',
     'search',
     'tree',
     'compare',
@@ -1605,6 +1665,9 @@ function api() {
   function setup() {
     const k = $('endpoint').value;
     const samples = {
+      'repository/snapshots': 'source=dynamic',
+      'repository/entries': 'snapshot=0&limit=5',
+      'repository/categories': 'snapshot=0',
       resources: '00004DB5952C2F4B.ASEB',
       search: 'game=h3&version=3.300.0&location=Dartmoor&type=TEMP&known=no&limit=5',
       tree: 'folder=assembly%3A%2F&type=TEMP&limit=10',
@@ -1613,6 +1676,9 @@ function api() {
     $('key').hidden = !(k in samples);
     $('key').value = samples[k] || '';
     const help = {
+      'repository/snapshots': 'Filter by game, archive, build or source (regular or dynamic).',
+      'repository/entries': 'Supply a snapshot ID. Add q, category, field or image to filter.',
+      'repository/categories': 'Supply a snapshot ID to list its categories and counts.',
       resources: 'Enter HASH.TYPE.',
       search: 'Repeat type, version or location to include several values. Use offset and limit for pages.',
       tree: 'Use a returned folder value to expand a branch. Omit folder for the root or use unknown for missing paths.',

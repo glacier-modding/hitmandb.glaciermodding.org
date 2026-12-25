@@ -1100,3 +1100,10 @@ button[onclick^='copy('].copied {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.filter-select[hidden] {display:none}
+@media (min-width:1061px) and (max-width:1350px) {
+  header {gap:1.8vw}
+  nav {gap:1.2vw}
+  .header-action span {display:none}
+}
