@@ -1208,13 +1208,18 @@ function repository(lifetime) {
 
   function thumbnail(row, large = false) {
     const urls = Object.values(row.images).filter(Boolean);
-    if (!urls.length) return '';
+    if (!urls.length) {
+      const label = Object.keys(row.images).length ? 'Image unavailable' : 'No image';
+      return large
+        ? '<div class="art missing">' + label + '</div>'
+        : '<span class="thumb missing" title="' + label + '">&mdash;</span>';
+    }
     const img = '<img loading="lazy" alt="" src="' + esc(urls[0]) + '">';
     return large
       ? '<button class="art" aria-label="Preview image" id="openImage">' +
           img +
           '<span>HITMAPS' +
-          (urls.length > 1 ? ' · ' + urls.length : '') +
+          (urls.length > 1 ? ' · ' + urls.length + ' images' : '') +
           '</span></button>'
       : '<span class="thumb" data-preview>' + img + '</span>';
   }

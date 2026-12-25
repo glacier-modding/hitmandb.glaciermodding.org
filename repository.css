@@ -286,7 +286,7 @@ body:has(.repository dialog[open]) {
     text-align: center;
     color: #76dbca;
   }
-  .art:hover {
+  button.art:hover {
     border-color: var(--m);
   }
   .missing {
@@ -294,6 +294,7 @@ body:has(.repository dialog[open]) {
     font-size: 12px;
   }
   .art.missing {
+    padding: 6px;
     text-align: center;
   }
   @media (max-width: 560px) {
@@ -1546,7 +1547,7 @@ body:has(.repository dialog[open]) {
   #body .diffRow[hidden] {
     display: none;
   }
-  #summary .art {
+  #summary button.art {
     cursor: zoom-in;
   }
   #summary .art img {
