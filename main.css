@@ -981,6 +981,7 @@ button[onclick^='copy('].copied {
 }
 #exportMenu button {
   width: 100%;
+  justify-content: flex-start;
   background: transparent;
   border: 0;
   padding: 9px 12px;
