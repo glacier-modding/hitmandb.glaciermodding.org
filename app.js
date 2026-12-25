@@ -1247,8 +1247,8 @@ function exportMenu({ fullEntries = false } = {}) {
     ${symbol('download', '↓')}<span id="exportLabel">Export</span>${symbol('expand_more', '⌄')}
   </button>
   <div id="exportMenu" role="group" aria-label="Export filtered results" hidden>
-    ${fullEntries ? `<button class="tiny" data-format="json-full">${symbol('data_object', '{}')} JSON · Full entries</button>` : ''}
-    <button class="tiny" data-format="json">${symbol('data_object', '{}')} JSON · ${fullEntries ? 'Summary' : 'Results'}</button>
+    <button class="tiny" data-format="json-full">${symbol('data_object', '{}')} JSON · Full ${fullEntries ? 'entries' : 'resources'}</button>
+    <button class="tiny" data-format="json">${symbol('data_object', '{}')} JSON · Summary</button>
     <button class="tiny" data-format="csv">${symbol('table_view', '▦')} CSV · Summary</button>
   </div>
 </div>`;
@@ -1378,10 +1378,14 @@ async function streamExport(endpoint, filters, format, file, signal, progress) {
   }
 }
 
-function exportResources(format, signal, progress) {
-  const view = params.has('mode') ? 'compare' : 'search';
-  const file = format === 'csv' ? 'hitmandb.csv' : 'hitmandb-' + view + '.json';
-  return streamExport('/api/export', params, format, file, signal, progress);
+function exportResources(option, signal, progress) {
+  const args = new URLSearchParams(params);
+  const source = args.has('mode') ? 'compare' : 'search';
+  const full = option === 'json-full';
+  const format = full ? 'json' : option;
+  if (full) args.set('view', 'full');
+  const file = format === 'csv' ? 'hitmandb.csv' : 'hitmandb-' + source + (full ? '-full' : '') + '.json';
+  return streamExport('/api/export', args, format, file, signal, progress);
 }
 
 // Versions and build details
