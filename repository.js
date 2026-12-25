@@ -1,11 +1,37 @@
 'use strict';
 
+function repositoryStatistics(stats) {
+  if (!stats || !Object.keys(stats).length) return '';
+
+  const rows = Object.entries(games)
+    .filter(([game]) => stats[game])
+    .map(([game, title]) => {
+      const { uniqueIds, revisions, snapshots } = stats[game];
+      return `<tr>
+        <th scope="row">${escapeHtml(title)}</th>
+        <td>${formatNumber(uniqueIds)}</td>
+        <td>${formatNumber(revisions)}</td>
+        <td>${formatNumber(snapshots)}</td>
+      </tr>`;
+    });
+
+  return `<details class="repoStats">
+    <summary>Repository statistics by game</summary>
+    <table aria-label="Repository statistics by game">
+      <thead><tr><th>Game</th><th>Unique IDs</th><th>Revisions</th><th>Snapshots</th></tr></thead>
+      <tbody>${rows.join('')}</tbody>
+    </table>
+    <p>Includes game and dynamic archives. Identical snapshots count once per game. IDs and revisions can appear in multiple games.</p>
+  </details>`;
+}
+
 // One browser instance per route. Leaving the page cancels all outstanding work.
 function repository(lifetime) {
   screen(
     'repository',
     'Browse entries, follow references and compare revisions across builds.',
     `<div id="app" class="repository">
+${repositoryStatistics(catalog.repositoryStats)}
 <div class="filters">
 <label><small>Search</small><input id="q" type="search" placeholder="Search by name, GUID, property or GFXI hash…" aria-keyshortcuts="Control+k Meta+k /" autocomplete="off"></label>
 <label><small>Source</small><select id="kind"><option value="static">Game archives</option><option value="dynamic">Dynamic REPO</option></select></label>
