@@ -44,7 +44,7 @@ ${repositoryStatistics(catalog.repositoryStats)}
 <button id="reset"><svg class="actionGlyph" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>Reset</button></div>
 <div id="archiveLink"></div><div id="serverInfo" hidden style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere"></div><div class="cols">
 <section class="box"><div class="cap"><small id="count"></small>
-${exportMenu()}
+${exportMenu({ fullEntries: true })}
 <div class="flex"><button id="prev" class="tiny" aria-label="Previous page" title="Previous page (←)"><svg class="arrowIcon arrow-left" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><span id="page"></span><button id="next" class="tiny" aria-label="Next page" title="Next page (→)"><svg class="arrowIcon arrow-right" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div></div><div id="rows"></div></section>
 <section class="box" id="details"><div id="summary"></div><div id="tabs"></div><div id="body"></div></section>
 </div>
@@ -1535,9 +1535,13 @@ ${exportMenu()}
     }
   }
 
-  function exportEntries(format, signal, progress) {
-    const file = 'repository-' + src.id + '.' + format;
-    return streamExport('/api/repository/export', parameters(), format, file, signal, progress);
+  function exportEntries(option, signal, progress) {
+    const args = parameters();
+    const full = option === 'json-full';
+    const format = full ? 'json' : option;
+    if (full) args.view = 'full';
+    const file = 'repository-' + src.id + (full ? '-full' : '') + '.' + format;
+    return streamExport('/api/repository/export', args, format, file, signal, progress);
   }
 
   function openImage() {

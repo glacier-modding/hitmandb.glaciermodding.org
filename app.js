@@ -1241,13 +1241,14 @@ function showResource(record) {
 }
 
 // Shared by Explorer, Compare and Repository.
-function exportMenu() {
+function exportMenu({ fullEntries = false } = {}) {
   return `<div id="exportControl">
   <button id="resultsExport" class="tiny" aria-expanded="false" aria-controls="exportMenu" disabled>
     ${symbol('download', '↓')}<span id="exportLabel">Export</span>${symbol('expand_more', '⌄')}
   </button>
   <div id="exportMenu" role="group" aria-label="Export filtered results" hidden>
-    <button class="tiny" data-format="json">${symbol('data_object', '{}')} JSON · Results</button>
+    ${fullEntries ? `<button class="tiny" data-format="json-full">${symbol('data_object', '{}')} JSON · Full entries</button>` : ''}
+    <button class="tiny" data-format="json">${symbol('data_object', '{}')} JSON · ${fullEntries ? 'Summary' : 'Results'}</button>
     <button class="tiny" data-format="csv">${symbol('table_view', '▦')} CSV · Summary</button>
   </div>
 </div>`;
