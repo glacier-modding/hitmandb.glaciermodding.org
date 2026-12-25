@@ -938,6 +938,14 @@ button[onclick^='copy('].copied {
   gap: 8px;
 }
 
+.result-actions button.tiny {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  line-height: 16px;
+}
+
 .view-switch {
   display: flex;
   border: 1px solid var(--edge);
@@ -948,7 +956,7 @@ button[onclick^='copy('].copied {
 .view-switch button {
   background: transparent;
   border-color: transparent;
-  padding: 4px 12px;
+  padding: 3px 12px;
 }
 
 .view-switch button[aria-pressed='true'] {
