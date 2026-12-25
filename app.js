@@ -310,7 +310,7 @@ function panel(allowTree = false) {
         <small id="count" aria-live="polite">Loading…</small>
         <div class="flex result-actions">
           ${switcher}
-          <button class="tiny" id="exportCsv" onclick="download()">${symbol('download', '↓')} Export CSV</button>
+          ${exportMenu()}
           <div class="flex" id="pagination">
             <button class="tiny" id="previous" aria-label="Previous page" onclick="page(-1)">${symbol('chevron_left', '←')}</button>
             <span id="page"></span>
@@ -792,7 +792,7 @@ async function requestPage(args, index) {
   }
   $('pagination').hidden = showTree;
   $('rows').classList.toggle('path-tree', showTree);
-  $('exportCsv').disabled = true;
+  bindExportMenu(activeRequest.signal, exportResources);
   if (showTree) return loadTree(activeRequest.signal);
 
   const url = new URLSearchParams(params);
@@ -800,7 +800,7 @@ async function requestPage(args, index) {
   url.set('limit', PAGE_SIZE);
 
   $('count').textContent = 'Loading…';
-  const controls = [$('exportCsv'), $('previous'), $('next')];
+  const controls = [$('previous'), $('next')];
   controls.forEach((b) => (b.disabled = true));
 
   try {
@@ -814,7 +814,7 @@ async function requestPage(args, index) {
     packageSets = {};
     results = data.results.map(resourceRecord);
     renderPage();
-    $('exportCsv').disabled = !total;
+    $('resultsExport').disabled = !total;
     $('previous').disabled = pageIndex === 0;
     $('next').disabled = (pageIndex + 1) * PAGE_SIZE >= total;
   } catch (error) {
@@ -923,7 +923,7 @@ async function loadBranch(container, folder, offset, signal) {
     if (!folder) {
       total = data.total;
       $('count').textContent = formatNumber(total) + (total === 1 ? ' result' : ' results');
-      $('exportCsv').disabled = !total;
+      $('resultsExport').disabled = !total;
     }
     if (!data.total) {
       status.textContent = 'No entries match these filters.';
@@ -1240,8 +1240,164 @@ function showResource(record) {
   buildHistory(builds, packageIds);
 }
 
-function download() {
-  location.assign('/api/export?' + params);
+// Shared by Explorer, Compare and Repository.
+function exportMenu() {
+  return `<div id="exportControl">
+  <button id="resultsExport" class="tiny" aria-expanded="false" aria-controls="exportMenu" disabled>
+    ${symbol('download', '↓')}<span id="exportLabel">Export</span>${symbol('expand_more', '⌄')}
+  </button>
+  <div id="exportMenu" role="group" aria-label="Export filtered results" hidden>
+    <button class="tiny" data-format="json">${symbol('data_object', '{}')} JSON · Results</button>
+    <button class="tiny" data-format="csv">${symbol('table_view', '▦')} CSV · Summary</button>
+  </div>
+</div>`;
+}
+
+function saveFile(value, file, type) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([value], { type }));
+  link.download = file;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+
+function bindExportMenu(lifetime, runExport) {
+  const control = $('exportControl');
+  const trigger = $('resultsExport');
+  const label = $('exportLabel');
+  const menu = $('exportMenu');
+  const items = [...menu.querySelectorAll('button')];
+  let current;
+
+  function closeExportMenu() {
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function resetExport() {
+    current?.abort();
+    current = null;
+    label.textContent = 'Export';
+    trigger.title = 'Export all filtered results';
+    trigger.removeAttribute('aria-label');
+  }
+
+  trigger.disabled = true;
+  resetExport();
+  lifetime.addEventListener('abort', () => {
+    resetExport();
+    closeExportMenu();
+    trigger.disabled = true;
+  }, { once: true });
+
+  trigger.onclick = () => {
+    if (current) return resetExport();
+    if (!menu.hidden) return closeExportMenu();
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    items[0].focus({ preventScroll: true });
+  };
+
+  for (const item of items) {
+    item.onclick = async () => {
+      closeExportMenu();
+      trigger.focus({ preventScroll: true });
+      current = new AbortController();
+      const { signal } = current;
+      trigger.title = 'Cancel export';
+      trigger.setAttribute('aria-label', 'Cancel export');
+      label.textContent = '0%';
+      try {
+        await runExport(item.dataset.format, signal, (text) => {
+          if (!signal.aborted) label.textContent = text;
+        });
+      } catch (error) {
+        if (!signal.aborted) $('count').textContent = 'Export failed. Please retry.';
+      } finally {
+        if (!signal.aborted) resetExport();
+      }
+    };
+  }
+
+  control.onkeydown = (event) => {
+    if (menu.hidden) return;
+    if (event.key === 'Escape') {
+      closeExportMenu();
+      trigger.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      items[(items.indexOf(event.target) + delta + items.length) % items.length].focus();
+    } else return;
+    event.preventDefault();
+  };
+  const dismiss = (event) => {
+    if (!menu.hidden && !control.contains(event.target)) closeExportMenu();
+  };
+  for (const type of ['pointerdown', 'focusin']) {
+    document.addEventListener(type, dismiss, { signal: lifetime });
+  }
+}
+
+// Serialize each page separately to avoid constructing one huge JSON string.
+async function exportPages(file, signal, progress, loadPage, jsonRow, csvHeader, csvRow) {
+  const csv = file.endsWith('.csv');
+  const chunks = [csv ? csvHeader : '['];
+  let offset = 0;
+  let total;
+  do {
+    const page = await loadPage(offset, 250);
+    if (signal.aborted) return;
+    total ??= page.total;
+    if (page.total !== total || (!page.results.length && offset < total)) {
+      throw Error('Result set changed during export');
+    }
+    const lines = page.results.map(csv ? csvRow : (row) => JSON.stringify(jsonRow(row)));
+    if (lines.length) {
+      const separator = csv ? '\r\n' : ',\n';
+      const prefix = csv || offset ? separator : '\n';
+      chunks.push(new Blob([prefix, lines.join(separator)]));
+    }
+    offset += lines.length;
+    progress((total ? Math.round((offset / total) * 100) : 100) + '%');
+  } while (offset < total);
+  if (!csv) chunks.push('\n]');
+  saveFile(new Blob(chunks), file, csv ? 'text/csv' : 'application/json');
+}
+
+async function exportResources(format, signal, progress) {
+  const args = new URLSearchParams(params);
+  if (format === 'csv') {
+    const response = await fetch('/api/export?' + args, { signal });
+    if (!response.ok) throw Error('CSV export failed');
+    const reader = response.body.getReader();
+    const chunks = [];
+    let bytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) return;
+      if (done) break;
+      chunks.push(new Blob([value]));
+      bytes += value.byteLength;
+      progress((bytes / 1048576).toFixed(1) + ' MB');
+    }
+    saveFile(new Blob(chunks), 'hitmandb.csv', 'text/csv;charset=utf-8');
+    return;
+  }
+
+  const endpoint = args.has('mode') ? 'compare' : 'search';
+  async function loadPage(offset, limit) {
+    args.set('offset', offset);
+    args.set('limit', limit);
+    const response = await fetch('/api/' + endpoint + '?' + args, { signal });
+    if (!response.ok) throw Error('JSON export failed');
+    return response.json();
+  }
+
+  return exportPages('hitmandb-' + endpoint + '.json', signal, progress, loadPage,
+    ({ hash, type, path, resourcePackages }) => ({
+      hash, type, path, resourcePackageCount: resourcePackages.length,
+    }),
+  );
 }
 
 // Versions and build details

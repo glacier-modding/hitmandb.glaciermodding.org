@@ -44,15 +44,8 @@ ${repositoryStatistics(catalog.repositoryStats)}
 <button id="reset"><svg class="actionGlyph" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>Reset</button></div>
 <div id="archiveLink"></div><div id="serverInfo" hidden style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere"></div><div class="cols">
 <section class="box"><div class="cap"><small id="count"></small>
-<div id="exportControl">
-  <button id="resultsExport" class="tiny" aria-expanded="false" aria-controls="exportMenu" disabled>
-    ${symbol('download', '↓')}<span id="exportLabel">Export</span>${symbol('expand_more', '⌄')}
-  </button>
-  <div id="exportMenu" role="group" aria-label="Export filtered entries" hidden>
-    <button class="tiny" data-format="json">${symbol('data_object', '{}')} JSON · Results</button>
-    <button class="tiny" data-format="csv">${symbol('table_view', '▦')} CSV · Summary</button>
-  </div>
-</div><div class="flex"><button id="prev" class="tiny" aria-label="Previous page" title="Previous page (←)"><svg class="arrowIcon arrow-left" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><span id="page"></span><button id="next" class="tiny" aria-label="Next page" title="Next page (→)"><svg class="arrowIcon arrow-right" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div></div><div id="rows"></div></section>
+${exportMenu()}
+<div class="flex"><button id="prev" class="tiny" aria-label="Previous page" title="Previous page (←)"><svg class="arrowIcon arrow-left" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><span id="page"></span><button id="next" class="tiny" aria-label="Next page" title="Next page (→)"><svg class="arrowIcon arrow-right" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div></div><div id="rows"></div></section>
 <section class="box" id="details"><div id="summary"></div><div id="tabs"></div><div id="body"></div></section>
 </div>
 <dialog id="preview" aria-labelledby="previewTitle">
@@ -109,7 +102,6 @@ ${repositoryStatistics(catalog.repositoryStats)}
     listRequest,
     detailRequest,
     tabRequest,
-    exportRequest,
     timer;
   let propertyLinks = new Map();
   const size = 50;
@@ -1268,9 +1260,7 @@ ${repositoryStatistics(catalog.repositoryStats)}
     clearTimeout(timer);
     listRequest = request(listRequest);
     const { signal } = listRequest;
-    closeExportMenu();
-    exportRequest?.abort();
-    setExportProgress(null);
+    bindExportMenu(signal, exportEntries);
     clearDetails();
     $('count').textContent = 'Searching…';
     $('rows').replaceChildren();
@@ -1360,7 +1350,7 @@ ${repositoryStatistics(catalog.repositoryStats)}
       $('copyid').onclick = () => copyWithFeedback($('copyid'), data.id);
       $('copylink').onclick = () => copyWithFeedback($('copylink'), location.href);
       $('copyjson').onclick = () => copyWithFeedback($('copyjson'), data.entry);
-      $('save').onclick = () => save(pretty(data.entry), data.id + '.json', 'application/json');
+      $('save').onclick = () => saveFile(pretty(data.entry), data.id + '.json', 'application/json');
       if ($('openImage')) $('openImage').onclick = () => openImage();
       showTab(tab);
       if (preview) openImage();
@@ -1549,99 +1539,16 @@ ${repositoryStatistics(catalog.repositoryStats)}
       return false;
     }
   }
-  function save(value, file, type) {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([value], { type }));
-    link.download = file;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-  }
 
-  function closeExportMenu() {
-    $('exportMenu').hidden = true;
-    $('resultsExport').setAttribute('aria-expanded', 'false');
-  }
-
-  function bindExportMenu() {
-    const control = $('exportControl');
-    const trigger = $('resultsExport');
-    const menu = $('exportMenu');
-    const items = [...menu.querySelectorAll('button')];
-
-    trigger.onclick = () => {
-      if (exportRequest && !exportRequest.signal.aborted) {
-        exportRequest.abort();
-        setExportProgress(null);
-        return;
-      }
-      if (!menu.hidden) return closeExportMenu();
-      menu.hidden = false;
-      trigger.setAttribute('aria-expanded', 'true');
-      items[0].focus({ preventScroll: true });
-    };
-    for (const item of items) {
-      item.onclick = () => {
-        closeExportMenu();
-        trigger.focus({ preventScroll: true });
-        exportResults(item.dataset.format);
-      };
-    }
-    control.onkeydown = (event) => {
-      if (menu.hidden) return;
-      if (event.key === 'Escape') {
-        closeExportMenu();
-        trigger.focus();
-      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        const delta = event.key === 'ArrowDown' ? 1 : -1;
-        items[(items.indexOf(event.target) + delta + items.length) % items.length].focus();
-      } else return;
-      event.preventDefault();
-    };
-    const dismiss = (event) => {
-      if (!menu.hidden && !control.contains(event.target)) closeExportMenu();
-    };
-    for (const type of ['pointerdown', 'focusin']) {
-      document.addEventListener(type, dismiss, { signal: lifetime });
-    }
-  }
-
-  function setExportProgress(percent) {
-    $('exportLabel').textContent = percent === null ? 'Export' : percent + '%';
-    $('resultsExport').title = percent === null ? 'Export all filtered entries' : 'Cancel export';
-  }
-
-  async function exportResults(format) {
-    setExportProgress(0);
-    exportRequest = request(exportRequest);
-    const { signal } = exportRequest;
+  function exportEntries(format, signal, progress) {
     const args = parameters();
-    const rows = [];
-    try {
-      let total;
-      do {
-        const page = await api('entries', { ...args, limit: 250, offset: rows.length }, signal);
-        if (signal.aborted) return;
-        total = page.total;
-        rows.push(...page.results);
-        setExportProgress(total ? Math.round((rows.length / total) * 100) : 100);
-        if (!page.results.length) break;
-      } while (rows.length < total);
-      const csv = format === 'csv';
-      const data = csv
-        ? [
-            'GUID,Name,Category',
-            ...rows.map((r) => [r.id, r.name, r.category].map(csvCell).join(',')),
-          ].join('\r\n')
-        : pretty(rows);
-      save(data, 'repository-' + src.id + '.' + format, csv ? 'text/csv' : 'application/json');
-    } catch (e) {
-      if (!signal.aborted) $('count').textContent = 'Export failed';
-    } finally {
-      if (!signal.aborted) {
-        setExportProgress(null);
-        exportRequest.abort();
-      }
-    }
+    const file = 'repository-' + src.id + '.' + format;
+    const loadPage = (offset, limit) => api('entries', { ...args, limit, offset }, signal);
+    return exportPages(file, signal, progress, loadPage,
+      (row) => row,
+      'GUID,Name,Category',
+      (row) => [row.id, row.name, row.category].map(csvCell).join(','),
+    );
   }
 
   function openImage() {
@@ -1670,7 +1577,7 @@ ${repositoryStatistics(catalog.repositoryStats)}
         try {
           const response = await fetch(url, { signal: lifetime });
           if (!response.ok) throw Error();
-          save(
+          saveFile(
             await response.blob(),
             path.split('/').pop(),
             response.headers.get('content-type') || 'image/jpeg',
@@ -1751,7 +1658,6 @@ ${repositoryStatistics(catalog.repositoryStats)}
     };
     $('prev').onclick = () => loadList(offset - size);
     $('next').onclick = () => loadList(offset + size);
-    bindExportMenu();
     $('rows').onclick = (e) => {
       const row = e.target.closest('[data-entry]');
       if (row) openEntry(row.dataset.entry, !!e.target.closest('[data-preview]'), true);
