@@ -804,12 +804,49 @@ body:has(.repository dialog[open]) {
     padding-block: 0;
   }
 
-  & #resultsExport {
-    width: 100px;
-    min-width: 0;
-    font-size: 12px;
-    padding-block: 6px;
+  #exportControl {
+    position: relative;
     margin-right: auto;
+  }
+  #exportControl button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  #resultsExport {
+    justify-content: center;
+    min-width: 100px;
+  }
+  #resultsExport[aria-expanded="true"] {
+    color: var(--m);
+    border-color: var(--m);
+  }
+  #resultsExport .symbol:first-child {
+    transform: none;
+  }
+  #exportMenu {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% + 5px);
+    left: -8px;
+    width: max-content;
+    padding: 4px;
+    background: #232425;
+    border: 1px solid var(--edge);
+    border-radius: 7px;
+    box-shadow: 0 6px 18px #0006;
+  }
+  #exportMenu button {
+    width: 100%;
+    background: transparent;
+    border: 0;
+    padding: 9px 12px;
+    gap: 9px;
+  }
+  #exportMenu button:is(:hover, :focus-visible) {
+    background: rgba(5, 190, 153, 0.14);
+    color: var(--m);
   }
   & .cap {
     gap: 8px;
@@ -900,9 +937,10 @@ body:has(.repository dialog[open]) {
     & .cap {
       gap: 6px;
     }
-    & #resultsExport {
-      padding-left: 8px;
-      width: 86px;
+    #resultsExport {
+      padding-inline: 6px;
+      min-width: 0;
+      gap: 4px;
     }
     & .cap .flex {
       gap: 6px;

@@ -44,8 +44,15 @@ ${repositoryStatistics(catalog.repositoryStats)}
 <button id="reset"><svg class="actionGlyph" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>Reset</button></div>
 <div id="archiveLink"></div><div id="serverInfo" hidden style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere"></div><div class="cols">
 <section class="box"><div class="cap"><small id="count"></small>
-<select id="resultsExport" aria-label="Export filtered entries" title="Export all filtered entries">
-<option value="">Export</option><option value="json">JSON · Results</option><option value="csv">CSV · Summary</option></select><div class="flex"><button id="prev" class="tiny" aria-label="Previous page" title="Previous page (←)"><svg class="arrowIcon arrow-left" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><span id="page"></span><button id="next" class="tiny" aria-label="Next page" title="Next page (→)"><svg class="arrowIcon arrow-right" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div></div><div id="rows"></div></section>
+<div id="exportControl">
+  <button id="resultsExport" class="tiny" aria-expanded="false" aria-controls="exportMenu" disabled>
+    ${symbol('download', '↓')}<span id="exportLabel">Export</span>${symbol('expand_more', '⌄')}
+  </button>
+  <div id="exportMenu" role="group" aria-label="Export filtered entries" hidden>
+    <button class="tiny" data-format="json">${symbol('data_object', '{}')} JSON · Results</button>
+    <button class="tiny" data-format="csv">${symbol('table_view', '▦')} CSV · Summary</button>
+  </div>
+</div><div class="flex"><button id="prev" class="tiny" aria-label="Previous page" title="Previous page (←)"><svg class="arrowIcon arrow-left" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><span id="page"></span><button id="next" class="tiny" aria-label="Next page" title="Next page (→)"><svg class="arrowIcon arrow-right" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div></div><div id="rows"></div></section>
 <section class="box" id="details"><div id="summary"></div><div id="tabs"></div><div id="body"></div></section>
 </div>
 <dialog id="preview" aria-labelledby="previewTitle">
@@ -1261,8 +1268,9 @@ ${repositoryStatistics(catalog.repositoryStats)}
     clearTimeout(timer);
     listRequest = request(listRequest);
     const { signal } = listRequest;
+    closeExportMenu();
     exportRequest?.abort();
-    $('resultsExport').options[0].textContent = 'Export';
+    setExportProgress(null);
     clearDetails();
     $('count').textContent = 'Searching…';
     $('rows').replaceChildren();
@@ -1549,20 +1557,65 @@ ${repositoryStatistics(catalog.repositoryStats)}
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   }
 
-  async function exportResults() {
-    const format = $('resultsExport').value;
-    if (!format) return;
-    if (exportRequest && !exportRequest.signal.aborted) {
-      exportRequest.abort();
-      $('resultsExport').value = '';
-      $('resultsExport').options[0].textContent = 'Export';
-      return;
+  function closeExportMenu() {
+    $('exportMenu').hidden = true;
+    $('resultsExport').setAttribute('aria-expanded', 'false');
+  }
+
+  function bindExportMenu() {
+    const control = $('exportControl');
+    const trigger = $('resultsExport');
+    const menu = $('exportMenu');
+    const items = [...menu.querySelectorAll('button')];
+
+    trigger.onclick = () => {
+      if (exportRequest && !exportRequest.signal.aborted) {
+        exportRequest.abort();
+        setExportProgress(null);
+        return;
+      }
+      if (!menu.hidden) return closeExportMenu();
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      items[0].focus({ preventScroll: true });
+    };
+    for (const item of items) {
+      item.onclick = () => {
+        closeExportMenu();
+        trigger.focus({ preventScroll: true });
+        exportResults(item.dataset.format);
+      };
     }
+    control.onkeydown = (event) => {
+      if (menu.hidden) return;
+      if (event.key === 'Escape') {
+        closeExportMenu();
+        trigger.focus();
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        items[(items.indexOf(event.target) + delta + items.length) % items.length].focus();
+      } else return;
+      event.preventDefault();
+    };
+    const dismiss = (event) => {
+      if (!menu.hidden && !control.contains(event.target)) closeExportMenu();
+    };
+    for (const type of ['pointerdown', 'focusin']) {
+      document.addEventListener(type, dismiss, { signal: lifetime });
+    }
+  }
+
+  function setExportProgress(percent) {
+    $('exportLabel').textContent = percent === null ? 'Export' : percent + '%';
+    $('resultsExport').title = percent === null ? 'Export all filtered entries' : 'Cancel export';
+  }
+
+  async function exportResults(format) {
+    setExportProgress(0);
     exportRequest = request(exportRequest);
     const { signal } = exportRequest;
     const args = parameters();
     const rows = [];
-    $('resultsExport').value = '';
     try {
       let total;
       do {
@@ -1570,7 +1623,7 @@ ${repositoryStatistics(catalog.repositoryStats)}
         if (signal.aborted) return;
         total = page.total;
         rows.push(...page.results);
-        $('resultsExport').options[0].textContent = Math.round((rows.length / total) * 100) + '%';
+        setExportProgress(total ? Math.round((rows.length / total) * 100) : 100);
         if (!page.results.length) break;
       } while (rows.length < total);
       const csv = format === 'csv';
@@ -1585,7 +1638,7 @@ ${repositoryStatistics(catalog.repositoryStats)}
       if (!signal.aborted) $('count').textContent = 'Export failed';
     } finally {
       if (!signal.aborted) {
-        $('resultsExport').options[0].textContent = 'Export';
+        setExportProgress(null);
         exportRequest.abort();
       }
     }
@@ -1698,7 +1751,7 @@ ${repositoryStatistics(catalog.repositoryStats)}
     };
     $('prev').onclick = () => loadList(offset - size);
     $('next').onclick = () => loadList(offset + size);
-    $('resultsExport').onchange = exportResults;
+    bindExportMenu();
     $('rows').onclick = (e) => {
       const row = e.target.closest('[data-entry]');
       if (row) openEntry(row.dataset.entry, !!e.target.closest('[data-preview]'), true);
