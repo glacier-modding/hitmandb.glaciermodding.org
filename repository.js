@@ -1470,17 +1470,15 @@ ${exportMenu({ fullEntries: true })}
     const args = new URLSearchParams({ b: src.build });
     if (matches.length === 1) args.set('n', matches[0]);
     args.set('t', 'ORES');
-    if (hash) args.set('q', hash);
 
     const link = (label) =>
       `<a href="#explore?${args}">${esc(label)} ${symbol('arrow_outward', '↗')}</a>`;
-    let source = esc(archive);
+    let source = matches.length === 1 ? link(archive) : esc(archive);
     let copy = '';
     if (hash) {
+      args.set('q', hash);
       source += ' · ' + link(hash);
       copy = `<div>${copyIcon('value', 'ORES hash', `data-copy="${hash}"`, 'Copy ORES hash')}</div>`;
-    } else if (matches.length === 1) {
-      source = link(archive);
     }
     return `<div class="mapField"><small>ORES source</small><code>${source}</code>${copy}</div>`;
   }
