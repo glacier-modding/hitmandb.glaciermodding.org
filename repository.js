@@ -1462,6 +1462,17 @@ ${exportMenu({ fullEntries: true })}
       : '';
   }
 
+  function oresSource(archive) {
+    if (!archive || archive === src.archive) return '';
+
+    const matches = buildPackages(src.build).filter((id) => chunk(id).name === archive);
+    const label = esc(archive);
+    const source = matches.length === 1
+      ? `<a href="#explore?b=${src.build}&n=${matches[0]}&t=ORES">${label} ${symbol('arrow_outward', '↗')}</a>`
+      : label;
+    return `<div class="mapField"><small>ORES source</small><code>${source}</code></div>`;
+  }
+
   function mappingPanel() {
     function field(name, value, href) {
       return `<div class="mapField"><small>${name}</small><code>${href ? '<a href="' + href + '">' + esc(value) + ' ↗</a>' : esc(value)}</code><div>${copyIcon('value', name, 'data-copy="' + esc(value) + '"', 'Copy ' + name)}</div></div>`;
@@ -1477,9 +1488,7 @@ ${exportMenu({ fullEntries: true })}
               (m) =>
                 field('GFXI hash', m.hash, '#explore?t=GFXI&q=' + m.hash) +
                 (m.path ? field('GFXI path', m.path) : '') +
-                (m.archive && m.archive !== src.archive
-                  ? `<div class="mapField"><small>ORES source</small><code>${esc(m.archive)}</code></div>`
-                  : ''),
+                oresSource(m.archive),
             )
             .join('') +
           '</article></div>'

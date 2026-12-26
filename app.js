@@ -567,7 +567,7 @@ function explore() {
 
   let scope =
     query.b !== undefined
-      ? title(+query.b)
+      ? title(+query.b) + (query.n !== undefined ? ' · ' + chunk(+query.n).name : '')
       : query.n !== undefined
         ? chunk(+query.n).name + ' · Package ' + query.n
         : query.loc
