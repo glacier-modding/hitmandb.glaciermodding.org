@@ -1476,7 +1476,10 @@ ${exportMenu({ fullEntries: true })}
             .map(
               (m) =>
                 field('GFXI hash', m.hash, '#explore?t=GFXI&q=' + m.hash) +
-                (m.path ? field('GFXI path', m.path) : ''),
+                (m.path ? field('GFXI path', m.path) : '') +
+                (m.archive && m.archive !== src.archive
+                  ? `<div class="mapField"><small>ORES source</small><code>${esc(m.archive)}</code></div>`
+                  : ''),
             )
             .join('') +
           '</article></div>'
