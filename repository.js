@@ -1462,14 +1462,18 @@ ${exportMenu({ fullEntries: true })}
       : '';
   }
 
-  function oresSource(archive) {
+  function oresSource({ archive, oresHash }) {
     if (!archive || archive === src.archive) return '';
 
     const matches = buildPackages(src.build).filter((id) => chunk(id).name === archive);
-    const label = esc(archive);
-    const source = matches.length === 1
-      ? `<a href="#explore?b=${src.build}&n=${matches[0]}&t=ORES">${label} ${symbol('arrow_outward', '↗')}</a>`
-      : label;
+    const hash = /^[0-9a-f]{16}$/i.test(oresHash || '') ? oresHash.toUpperCase() : '';
+    let source = esc(archive);
+    if (matches.length === 1) {
+      const args = new URLSearchParams({ b: src.build, n: matches[0], t: 'ORES' });
+      if (hash) args.set('q', hash);
+      const title = hash ? hash + '.ORES' : 'Browse ORES resources in ' + archive;
+      source = `<a href="#explore?${args}" title="${esc(title)}">${source} ${symbol('arrow_outward', '↗')}</a>`;
+    }
     return `<div class="mapField"><small>ORES source</small><code>${source}</code></div>`;
   }
 
@@ -1488,7 +1492,7 @@ ${exportMenu({ fullEntries: true })}
               (m) =>
                 field('GFXI hash', m.hash, '#explore?t=GFXI&q=' + m.hash) +
                 (m.path ? field('GFXI path', m.path) : '') +
-                oresSource(m.archive),
+                oresSource(m),
             )
             .join('') +
           '</article></div>'
