@@ -1500,7 +1500,8 @@ ${exportMenu({ fullEntries: true })}
               (m) =>
                 field('GFXI hash', m.hash, '#explore?t=GFXI&q=' + m.hash) +
                 (m.path ? field('GFXI path', m.path) : '') +
-                oresSource(m),
+                oresSource(m) +
+                (m.oresPath ? field('ORES path', m.oresPath) : ''),
             )
             .join('') +
           '</article></div>'
