@@ -1463,7 +1463,7 @@ ${exportMenu({ fullEntries: true })}
   }
 
   function oresSource({ archive, oresHash }) {
-    if (!archive || archive === src.archive) return '';
+    if (!archive) return '';
 
     const matches = buildPackages(src.build).filter((id) => chunk(id).name === archive);
     const hash = /^[0-9a-f]{16}$/i.test(oresHash || '') ? oresHash.toUpperCase() : '';
