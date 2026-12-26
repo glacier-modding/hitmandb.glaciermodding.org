@@ -1467,14 +1467,22 @@ ${exportMenu({ fullEntries: true })}
 
     const matches = buildPackages(src.build).filter((id) => chunk(id).name === archive);
     const hash = /^[0-9a-f]{16}$/i.test(oresHash || '') ? oresHash.toUpperCase() : '';
+    const args = new URLSearchParams({ b: src.build });
+    if (matches.length === 1) args.set('n', matches[0]);
+    args.set('t', 'ORES');
+    if (hash) args.set('q', hash);
+
+    const link = (label) =>
+      `<a href="#explore?${args}">${esc(label)} ${symbol('arrow_outward', '↗')}</a>`;
     let source = esc(archive);
-    if (matches.length === 1) {
-      const args = new URLSearchParams({ b: src.build, n: matches[0], t: 'ORES' });
-      if (hash) args.set('q', hash);
-      const title = hash ? hash + '.ORES' : 'Browse ORES resources in ' + archive;
-      source = `<a href="#explore?${args}" title="${esc(title)}">${source} ${symbol('arrow_outward', '↗')}</a>`;
+    let copy = '';
+    if (hash) {
+      source += ' · ' + link(hash);
+      copy = `<div>${copyIcon('value', 'ORES hash', `data-copy="${hash}"`, 'Copy ORES hash')}</div>`;
+    } else if (matches.length === 1) {
+      source = link(archive);
     }
-    return `<div class="mapField"><small>ORES source</small><code>${source}</code></div>`;
+    return `<div class="mapField"><small>ORES source</small><code>${source}</code>${copy}</div>`;
   }
 
   function mappingPanel() {
